@@ -3,13 +3,14 @@ use std::net::TcpListener;
 use std::{
     collections::HashMap,
     io::{BufRead, BufReader, Write},
+    thread,
 };
 
 fn main() {
     let listener = TcpListener::bind("127.0.0.1:4221").unwrap();
 
     for stream in listener.incoming() {
-        match stream {
+        thread::spawn(|| match stream {
             Ok(mut stream) => {
                 let buf_reader = BufReader::new(&mut stream);
                 let mut request = buf_reader.lines();
@@ -52,6 +53,6 @@ fn main() {
             Err(e) => {
                 println!("error: {}", e);
             }
-        }
+        });
     }
 }
