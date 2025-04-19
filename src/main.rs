@@ -1,6 +1,9 @@
-use std::io::{BufRead, BufReader, Write};
 #[allow(unused_imports)]
 use std::net::TcpListener;
+use std::{
+    collections::HashMap,
+    io::{BufRead, BufReader, Write},
+};
 
 fn main() {
     let listener = TcpListener::bind("127.0.0.1:4221").unwrap();
@@ -9,14 +12,39 @@ fn main() {
         match stream {
             Ok(mut stream) => {
                 let buf_reader = BufReader::new(&mut stream);
-                let request = buf_reader.lines().next().unwrap().unwrap();
-                let target = request.split_whitespace().nth(1).unwrap().to_string();
+                let mut request = buf_reader.lines();
+                let target = request
+                    .next()
+                    .unwrap()
+                    .unwrap()
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap()
+                    .to_string();
+
+                let mut headers = HashMap::new();
+                loop {
+                    let header = request.next().unwrap().unwrap();
+                    if header.is_empty() {
+                        break;
+                    }
+
+                    let parts = header.split(":").collect::<Vec<&str>>();
+                    headers.insert(
+                        parts[0].to_lowercase().to_string(),
+                        parts[1].trim().to_string(),
+                    );
+                }
+                println!("target: {}, headers: {:?}", target, headers);
 
                 if target == "/" {
                     let _ = stream.write("HTTP/1.1 200 OK\r\n\r\n".as_bytes());
-                } else if target.starts_with("/echo/") {
+                } else if target.starts_with("/echo") {
                     let echo = target.chars().skip(6).collect::<String>();
                     let _ = stream.write(format!("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{}", echo.len(), echo).as_bytes());
+                } else if target.starts_with("/user-agent") {
+                    let user_agent = headers.get("user-agent").unwrap();
+                    let _ = stream.write(format!("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{}", user_agent.len(), user_agent).as_bytes());
                 } else {
                     let _ = stream.write("HTTP/1.1 404 Not Found\r\n\r\n".as_bytes());
                 }
