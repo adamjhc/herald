@@ -5,11 +5,12 @@ use std::{
     env::args,
     fs,
     io::{Read, Write},
-    net::TcpStream,
     str::Lines,
 };
 
-use crate::http_server::{HttpMethod, HttpServer, Port};
+use crate::http_server::{
+    HttpContent, HttpContentType, HttpMethod, HttpResponse, HttpServer, Port,
+};
 
 fn main() {
     HttpServer::new()
@@ -22,54 +23,46 @@ fn main() {
 }
 
 fn handle_root(
-    stream: &mut TcpStream,
     _headers: &HashMap<String, String>,
     _target: &str,
     _request: &mut Lines,
-) {
-    let _ = stream.write("HTTP/1.1 200 OK\r\n\r\n".as_bytes());
+) -> HttpResponse {
+    HttpResponse::Ok { content: None }
 }
 
 fn handle_echo(
-    stream: &mut TcpStream,
     _headers: &HashMap<String, String>,
     target: &str,
     _request: &mut Lines,
-) {
+) -> HttpResponse {
     let echo = target.chars().skip(6).collect::<String>();
-    let _ = stream.write(
-        format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{}",
-            echo.len(),
-            echo
-        )
-        .as_bytes(),
-    );
+    HttpResponse::Ok {
+        content: Some(HttpContent {
+            content: echo,
+            content_type: HttpContentType::TextPlain,
+        }),
+    }
 }
 
 fn handle_user_agent(
-    stream: &mut TcpStream,
     headers: &HashMap<String, String>,
     _target: &str,
     _request: &mut Lines,
-) {
+) -> HttpResponse {
     let user_agent = headers.get("user-agent").unwrap();
-    let _ = stream.write(
-        format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{}",
-            user_agent.len(),
-            user_agent
-        )
-        .as_bytes(),
-    );
+    HttpResponse::Ok {
+        content: Some(HttpContent {
+            content: user_agent.clone(),
+            content_type: HttpContentType::TextPlain,
+        }),
+    }
 }
 
 fn handle_files_get(
-    stream: &mut TcpStream,
     _headers: &HashMap<String, String>,
     target: &str,
     _request: &mut Lines,
-) {
+) -> HttpResponse {
     let args = args().collect::<Vec<String>>();
     let directory = &args[2];
     let file_name = target.chars().skip(7).collect::<String>();
@@ -80,19 +73,22 @@ fn handle_files_get(
     if let Ok(mut file) = file {
         let mut contents = Vec::new();
         file.read_to_end(&mut contents).unwrap();
-        let _ = stream.write(format!("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\n\r\n", contents.len()).as_bytes());
-        let _ = stream.write(&contents);
+        HttpResponse::Ok {
+            content: Some(HttpContent {
+                content: String::from_utf8_lossy(&contents).into_owned(),
+                content_type: HttpContentType::ApplicationOctetStream,
+            }),
+        }
     } else {
-        let _ = stream.write("HTTP/1.1 404 Not Found\r\n\r\n".as_bytes());
+        HttpResponse::NotFound
     }
 }
 
 fn handle_files_post(
-    stream: &mut TcpStream,
     _headers: &HashMap<String, String>,
     target: &str,
     request: &mut Lines,
-) {
+) -> HttpResponse {
     let args = args().collect::<Vec<String>>();
     let directory = &args[2];
     let file_name = target.chars().skip(7).collect::<String>();
@@ -105,5 +101,5 @@ fn handle_files_post(
     let mut file = fs::File::create(file_path).unwrap();
     file.write_all(body.trim_end_matches('\0').as_bytes())
         .unwrap();
-    let _ = stream.write("HTTP/1.1 201 Created\r\n\r\n".as_bytes());
+    HttpResponse::Created
 }

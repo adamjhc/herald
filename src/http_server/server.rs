@@ -1,5 +1,6 @@
 use std::{
     collections::HashMap,
+    fmt::Display,
     io::{Error, Read, Write},
     net::{TcpListener, TcpStream},
     str::Lines,
@@ -10,9 +11,44 @@ use std::{
 use super::HttpMethod;
 use super::Port;
 
+pub enum HttpContentType {
+    TextPlain,
+    ApplicationOctetStream,
+}
+
+impl Display for HttpContentType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            HttpContentType::TextPlain => write!(f, "text/plain"),
+            HttpContentType::ApplicationOctetStream => write!(f, "application/octet-stream"),
+        }
+    }
+}
+
+pub struct HttpContent {
+    pub content: String,
+    pub content_type: HttpContentType,
+}
+
+pub enum HttpResponse {
+    Ok { content: Option<HttpContent> },
+    Created,
+    NotFound,
+}
+
+impl Display for HttpResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            HttpResponse::Ok { content: _content } => write!(f, "200 OK"),
+            HttpResponse::Created => write!(f, "201 Created"),
+            HttpResponse::NotFound => write!(f, "404 Not Found"),
+        }
+    }
+}
+
 pub type RouteMap = HashMap<(HttpMethod, &'static str), RouteHandler>;
 
-pub type RouteHandler = fn(&mut TcpStream, &HashMap<String, String>, &str, &mut Lines);
+pub type RouteHandler = fn(&HashMap<String, String>, &str, &mut Lines) -> HttpResponse;
 
 pub struct HttpServer {
     route_map: RouteMap,
@@ -92,10 +128,40 @@ fn handle_connection(route_map: &RouteMap, stream: Result<TcpStream, Error>) {
         method, target, headers
     );
 
-    let Some(handler_function) = route_map.get(&(method, target)) else {
-        let _ = stream.write("HTTP/1.1 404 Not Found\r\n\r\n".as_bytes());
-        return;
+    let response = if let Some(handler_function) = route_map.get(&(method, target)).or_else(|| {
+        let Some(parts) = target.rsplit_once('/') else {
+            return None;
+        };
+
+        route_map.get(&(method, parts.0))
+    }) {
+        handler_function(&headers, target, &mut request)
+    } else {
+        HttpResponse::NotFound
     };
 
-    handler_function(&mut stream, &headers, target, &mut request);
+    let _ = stream.write(build_response(response).as_bytes());
+}
+
+const DOUBLE_NEW_LINE: &'static str = "\r\n\r\n";
+const NEW_LINE: &'static str = "\r\n";
+
+fn build_response(response: HttpResponse) -> String {
+    let mut out = format!("HTTP/1.1 {response}");
+
+    match response {
+        HttpResponse::Ok {
+            content: Some(content),
+        } => {
+            out.push_str(NEW_LINE);
+            out.push_str(&format!("Content-Type: {}", content.content_type));
+            out.push_str(NEW_LINE);
+            out.push_str(&format!("Content-Length: {}", content.content.len()));
+            out.push_str(DOUBLE_NEW_LINE);
+            out.push_str(&content.content);
+        }
+        _ => out.push_str(DOUBLE_NEW_LINE),
+    }
+
+    out
 }
