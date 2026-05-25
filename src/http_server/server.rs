@@ -140,13 +140,13 @@ fn handle_connection(route_map: &RouteMap, stream: Result<TcpStream, Error>) {
         HttpResponse::NotFound
     };
 
-    let _ = stream.write(build_response(response).as_bytes());
+    let _ = stream.write(build_response(response, headers).as_bytes());
 }
 
 const DOUBLE_NEW_LINE: &'static str = "\r\n\r\n";
 const NEW_LINE: &'static str = "\r\n";
 
-fn build_response(response: HttpResponse) -> String {
+fn build_response(response: HttpResponse, headers: HashMap<String, String>) -> String {
     let mut out = format!("HTTP/1.1 {response}");
 
     match response {
@@ -157,6 +157,13 @@ fn build_response(response: HttpResponse) -> String {
             out.push_str(&format!("Content-Type: {}", content.content_type));
             out.push_str(NEW_LINE);
             out.push_str(&format!("Content-Length: {}", content.content.len()));
+
+            if let Some(header) = headers.get("accept-encoding")
+                && header == "gzip"
+            {
+                out.push_str(NEW_LINE);
+                out.push_str("Content-Encoding: gzip");
+            }
             out.push_str(DOUBLE_NEW_LINE);
             out.push_str(&content.content);
         }
