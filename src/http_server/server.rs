@@ -91,58 +91,61 @@ fn handle_connection(route_map: &RouteMap, stream: Result<TcpStream, Error>) {
         return;
     };
 
-    let mut buffer = [0; 1024];
-    let _ = stream.read(&mut buffer);
-    let request = String::from_utf8_lossy(&buffer);
-    println!("request: {}", request);
-    let mut request = request.lines();
-
-    // request
-    let request_line = request.next().unwrap();
-    let mut request_parts = request_line.split_whitespace();
-    let raw_method = request_parts.next().unwrap();
-    let Ok(method) = HttpMethod::parse(raw_method) else {
-        let _ = stream.write("HTTP/1.1 405 Method Not Allowed\r\n\r\n".as_bytes());
-        println!("Method not recognised {}", raw_method);
-        return;
-    };
-
-    let target = request_parts.next().unwrap();
-    let _version = request_parts.next().unwrap();
-
-    // headers
-    let mut headers = HashMap::new();
     loop {
-        let header = request.next().unwrap();
-        if header.is_empty() {
-            break;
-        }
+        let mut buffer = [0; 1024];
+        let _ = stream.read(&mut buffer);
+        let request = String::from_utf8_lossy(&buffer);
+        println!("request: {}", request);
+        let mut request = request.lines();
 
-        let parts = header.split(":").collect::<Vec<&str>>();
-        headers.insert(
-            parts[0].to_lowercase().to_string(),
-            parts[1].trim().to_string(),
-        );
-    }
-
-    println!(
-        "method: {:?}, target: {}, headers: {:?}",
-        method, target, headers
-    );
-
-    let response = if let Some(handler_function) = route_map.get(&(method, target)).or_else(|| {
-        let Some(parts) = target.rsplit_once('/') else {
-            return None;
+        // request
+        let request_line = request.next().unwrap();
+        let mut request_parts = request_line.split_whitespace();
+        let raw_method = request_parts.next().unwrap();
+        let Ok(method) = HttpMethod::parse(raw_method) else {
+            let _ = stream.write("HTTP/1.1 405 Method Not Allowed\r\n\r\n".as_bytes());
+            println!("Method not recognised {}", raw_method);
+            return;
         };
 
-        route_map.get(&(method, parts.0))
-    }) {
-        handler_function(&headers, target, &mut request)
-    } else {
-        HttpResponse::NotFound
-    };
+        let target = request_parts.next().unwrap();
+        let _version = request_parts.next().unwrap();
 
-    let _ = stream.write(build_response(response, headers).as_bytes());
+        // headers
+        let mut headers = HashMap::new();
+        loop {
+            let header = request.next().unwrap();
+            if header.is_empty() {
+                break;
+            }
+
+            let parts = header.split(":").collect::<Vec<&str>>();
+            headers.insert(
+                parts[0].to_lowercase().to_string(),
+                parts[1].trim().to_string(),
+            );
+        }
+
+        println!(
+            "method: {:?}, target: {}, headers: {:?}",
+            method, target, headers
+        );
+
+        let response = if let Some(handler_function) =
+            route_map.get(&(method, target)).or_else(|| {
+                let Some(parts) = target.rsplit_once('/') else {
+                    return None;
+                };
+
+                route_map.get(&(method, parts.0))
+            }) {
+            handler_function(&headers, target, &mut request)
+        } else {
+            HttpResponse::NotFound
+        };
+
+        let _ = stream.write(build_response(response, headers).as_bytes());
+    }
 }
 
 const DOUBLE_NEW_LINE: &'static str = "\r\n\r\n";
