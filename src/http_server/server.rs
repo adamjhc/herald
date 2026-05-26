@@ -144,15 +144,28 @@ fn handle_connection(route_map: &RouteMap, stream: Result<TcpStream, Error>) {
             HttpResponse::NotFound
         };
 
-        let _ = stream.write(build_response(response, headers).as_bytes());
+        let _ = stream.write(build_response(response, &headers).as_bytes());
+
+        if let Some(connection) = headers.get("connection")
+            && connection.contains("close")
+        {
+            break;
+        }
     }
 }
 
 const DOUBLE_NEW_LINE: &'static str = "\r\n\r\n";
 const NEW_LINE: &'static str = "\r\n";
 
-fn build_response(response: HttpResponse, headers: HashMap<String, String>) -> String {
+fn build_response(response: HttpResponse, headers: &HashMap<String, String>) -> String {
     let mut out = format!("HTTP/1.1 {response}");
+
+    if let Some(connection) = headers.get("connection")
+        && connection == "close"
+    {
+        out.push_str(NEW_LINE);
+        out.push_str("Connection: close");
+    }
 
     match response {
         HttpResponse::Ok {
