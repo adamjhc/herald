@@ -159,7 +159,7 @@ fn build_response(response: HttpResponse, headers: HashMap<String, String>) -> S
             out.push_str(&format!("Content-Length: {}", content.content.len()));
 
             if let Some(header) = headers.get("accept-encoding")
-                && header == "gzip"
+                && header.contains("gzip")
             {
                 out.push_str(NEW_LINE);
                 out.push_str("Content-Encoding: gzip");
