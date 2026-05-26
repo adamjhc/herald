@@ -8,6 +8,8 @@ use std::{
     thread,
 };
 
+use flate2::{Compression, write::GzEncoder};
+
 use super::HttpMethod;
 use super::Port;
 
@@ -156,19 +158,34 @@ fn build_response(response: HttpResponse, headers: HashMap<String, String>) -> S
             out.push_str(NEW_LINE);
             out.push_str(&format!("Content-Type: {}", content.content_type));
             out.push_str(NEW_LINE);
-            out.push_str(&format!("Content-Length: {}", content.content.len()));
 
             if let Some(header) = headers.get("accept-encoding")
                 && header.contains("gzip")
             {
+                // compress
+                let compressed_content = gzip(&content.content.as_bytes());
+
+                out.push_str(&format!("Content-Length: {}", compressed_content.len()));
                 out.push_str(NEW_LINE);
                 out.push_str("Content-Encoding: gzip");
+                out.push_str(DOUBLE_NEW_LINE);
+                unsafe {
+                    out.push_str(&String::from_utf8_unchecked(compressed_content));
+                }
+            } else {
+                out.push_str(&format!("Content-Length: {}", content.content.len()));
+                out.push_str(DOUBLE_NEW_LINE);
+                out.push_str(&content.content);
             }
-            out.push_str(DOUBLE_NEW_LINE);
-            out.push_str(&content.content);
         }
         _ => out.push_str(DOUBLE_NEW_LINE),
     }
 
     out
+}
+
+fn gzip(data: &[u8]) -> Vec<u8> {
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(data).unwrap();
+    encoder.finish().unwrap()
 }
